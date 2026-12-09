@@ -26,4 +26,28 @@ The model artifacts are approximately 43 MB in total. If the GitHub repository h
 
 ## Dataset
 
-The project uses the [Brain Tumor MRI Dataset](https://doi.org/10.21227/1jny-g144), mirrored on Kaggle as `masoudnickparvar/brain-tumor-mri-dataset`. It contains 7,023 images across four classes, split into `Training/` and `Testing/` directories.
+The project uses the [Brain Tumor MRI Dataset](https://doi.org/10.21227/1jny-g144), mirrored on Kaggle as `masoudnickparvar/brain-tumor-mri-dataset`. The original download has 7,200 files in `Training/` and `Testing/`; after removing 187 exact duplicates (`src/dedup_split.py`) 7,013 images remain, split into train 4,615 / val 814 / test 1,584 (`report/split_manifest.csv`). Near-duplicate slices from the same patient can still exist, because the dataset has no patient IDs; this is a known limitation.
+
+## Training
+
+Place the dataset so that `data/Training/...` and `data/Testing/...` exist (not `data/data/...`), then:
+
+```bash
+python src/dedup_split.py          # must reproduce train 4615 / val 814 / test 1584 and leave report/split_manifest.csv unchanged
+python src/train_v2.py --seed 42 --mixed-precision        # recommended recipe (GPU strongly advised)
+for s in 43 44; do python src/train_v2.py --seed $s --mixed-precision; done
+python src/analyze.py --runs transfer_v2_s42 transfer_v2_s43 transfer_v2_s44 --tta   # seed ensemble + threshold chosen on validation
+python src/aggregate_runs.py                              # mean +- std per model -> report/model_comparison_v2.csv
+```
+
+`src/train_all.py` keeps the earlier recipes (`baseline`, `augmented`, `transfer`, `transfer_aug`) for comparison. All runs use the same split, so they are comparable.
+
+`src/train_v2.py` differs from the old `transfer` recipe as follows: the whole backbone is fine-tuned (BatchNorm frozen) with a cosine learning-rate schedule instead of only the top 30% at 1e-5; the final-epoch weights are used instead of the best epoch by validation loss (validation may share patients with train); augmentation fills with black instead of reflecting the image; label smoothing and weight decay are added; validation and test probabilities are saved so that thresholds are chosen on validation only. Each of these can be switched off for an ablation (`--no-augment`, `--label-smoothing 0`, `--head-epochs 0`). Whether the new recipe improves test results has to be measured by running it; no v2 result is reported here yet.
+
+## Results (clean split)
+
+| Model | Seeds run | Test accuracy | Macro F1 | Tumor recall | Glioma recall |
+| --- | --- | --- | --- | --- | --- |
+| baseline CNN | 42 only | 0.865 | 0.862 | 0.907 | 0.715 |
+
+Only runs that were actually executed are listed. Older numbers in `report/model_comparison.csv` come from the previous, leaky split and are not comparable.

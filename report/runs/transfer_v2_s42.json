@@ -1,0 +1,119 @@
+{
+  "run": "transfer_v2_s42",
+  "model": "transfer_v2",
+  "seed": 42,
+  "smoke": false,
+  "recipe": {
+    "seed": 42,
+    "tag": "transfer_v2",
+    "backbone": "efficientnetb0",
+    "img_size": 256,
+    "batch_size": 32,
+    "head_epochs": 5,
+    "ft_epochs": 25,
+    "head_lr": 0.001,
+    "ft_lr": 0.0001,
+    "warmup_epochs": 2,
+    "weight_decay": 0.0001,
+    "label_smoothing": 0.1,
+    "dropout": 0.3,
+    "no_augment": false,
+    "no_tta": false,
+    "restore_best": false,
+    "mixed_precision": true,
+    "smoke": false,
+    "no_pretrained": false,
+    "train_subsample": 1
+  },
+  "n_params": 4054695,
+  "model_size_mb": 80.79,
+  "epochs_trained": 30,
+  "finetune_start_epoch": 5,
+  "weights_used": "last_epoch",
+  "final_val_loss": 0.3863261938095093,
+  "val_accuracy_final": 0.9828009605407715,
+  "final_train_accuracy": 0.9989165663719177,
+  "val_accuracy_probs": 0.9828009828009828,
+  "train_time_sec": 532.4,
+  "latency_ms_per_image": 935.6,
+  "test_accuracy": 0.9570707070707071,
+  "macro_f1": 0.9560146493158221,
+  "tumor_recall": 0.9805743243243243,
+  "tumor_precision": 0.9991394148020654,
+  "specificity": 0.9975,
+  "false_negatives": 23,
+  "false_positives": 1,
+  "per_class_recall": {
+    "glioma": 0.8575129533678757,
+    "meningioma": 0.9748743718592965,
+    "notumor": 0.9975,
+    "pituitary": 0.995
+  },
+  "confusion_matrix": [
+    [
+      331,
+      29,
+      23,
+      3
+    ],
+    [
+      1,
+      388,
+      0,
+      9
+    ],
+    [
+      1,
+      0,
+      399,
+      0
+    ],
+    [
+      0,
+      2,
+      0,
+      398
+    ]
+  ],
+  "tta": {
+    "test_accuracy": 0.9577020202020202,
+    "macro_f1": 0.9566511194309023,
+    "tumor_recall": 0.9805743243243243,
+    "tumor_precision": 0.9991394148020654,
+    "specificity": 0.9975,
+    "false_negatives": 23,
+    "false_positives": 1,
+    "per_class_recall": {
+      "glioma": 0.8601036269430051,
+      "meningioma": 0.9723618090452262,
+      "notumor": 0.9975,
+      "pituitary": 0.9975
+    },
+    "confusion_matrix": [
+      [
+        332,
+        27,
+        23,
+        4
+      ],
+      [
+        1,
+        387,
+        0,
+        10
+      ],
+      [
+        1,
+        0,
+        399,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        399
+      ]
+    ]
+  }
+}

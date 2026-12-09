@@ -37,10 +37,32 @@ def load_model(model_path):
     return tf.keras.models.load_model(model_path)
 
 
-def preprocess_image(img: Image.Image):
-    img = img.convert("RGB").resize(IMG_SIZE)
-    arr = np.array(img).astype("float32") / 255.0  # Scale to 0-1, matching training.
-    return np.expand_dims(arr, axis=0)
+def model_input_size(model):
+    """Ukuran input model (training v2 memakai 256, model lama 224)."""
+    shape = model.input_shape
+    if isinstance(shape, list):
+        shape = shape[0]
+    return int(shape[1]), int(shape[2])
+
+
+def preprocess_image(file_bytes: bytes, size=IMG_SIZE):
+    """Identik dengan src/preprocess.py: tf.io.decode_image -> tf.image.resize (bilinear)
+    -> bulatkan ke uint8 -> bagi 255. Decode dan resize sengaja lewat TF, bukan PIL:
+    PIL memakai decoder JPEG berbeda dan resize dengan antialiasing, sehingga input
+    model sedikit berbeda dari yang dilihat saat training."""
+    img = tf.io.decode_image(file_bytes, channels=3, expand_animations=False)
+    img = tf.cast(tf.round(tf.image.resize(img, size)), tf.uint8)
+    return np.expand_dims(img.numpy().astype("float32") / 255.0, axis=0)
+
+
+def model_rank(name):
+    """Urutan dropdown: transfer v2 > transfer lama > lainnya (model terbaik jadi default)."""
+    n = name.lower()
+    if "transfer_v2" in n:
+        return (0, n)
+    if "transfer" in n:
+        return (1, n)
+    return (2, n)
 
 
 def main():
@@ -102,13 +124,16 @@ def main():
         st.error("No models were found in the `models/` folder. Train a model first, for example with `python src/train_baseline.py`.")
         return
 
-    model_options = {os.path.basename(f): f for f in model_files}
+    model_options = {os.path.basename(f): f for f in sorted(model_files, key=lambda f: model_rank(os.path.basename(f)))}
     with st.sidebar:
         st.markdown("## Settings")
         st.caption("Choose a model for inference.")
         selected_name = st.selectbox("Model", list(model_options.keys()))
         st.divider()
-        st.caption("4 classes · 224 × 224 px input")
+        tumor_flag = st.slider("Tumor-flag threshold, P(tumor)", 0.05, 0.95, 0.50, 0.05,
+                               help="P(tumor) = 1 - P(no tumor). Lowering it flags more scans as possible tumors "
+                                    "(fewer missed tumors, more false alarms). Not calibrated; see report/threshold_sweep.csv.")
+        st.caption("4 classes · input size follows the selected model")
     model_path = model_options[selected_name]
 
     upload_col, result_col = st.columns([1, 1.08], gap="large")
@@ -134,7 +159,7 @@ def main():
         else:
             with st.spinner("Analyzing image..."):
                 model = load_model(model_path)
-                x = preprocess_image(img)
+                x = preprocess_image(uploaded_file.getvalue(), model_input_size(model))
                 t0 = time.time()
                 preds = model.predict(x, verbose=0)[0]
                 latency_ms = (time.time() - t0) * 1000
@@ -142,7 +167,9 @@ def main():
             pred_idx = int(np.argmax(preds))
             pred_class = CLASS_NAMES[pred_idx]
             confidence = float(preds[pred_idx])
+            p_tumor = 1.0 - float(preds[CLASS_NAMES.index("notumor")])
             st.markdown(f'<div class="result-meta">PREDICTED CLASS</div><div class="result-name">{DISPLAY_NAMES[pred_class]}</div><div class="confidence">{confidence:.1%}</div><div class="result-meta">Model confidence · Inference {latency_ms:.0f} ms</div>', unsafe_allow_html=True)
+            st.metric("P(tumor) = 1 − P(no tumor)", f"{p_tumor:.1%}")
             st.divider()
             st.markdown("**Probability distribution**")
             for cls, prob in sorted(zip(CLASS_NAMES, preds), key=lambda x: -x[1]):
@@ -151,8 +178,12 @@ def main():
                 value_col.markdown(f"**{float(prob):.1%}**")
                 st.progress(float(prob))
 
+            if pred_class == "notumor" and p_tumor >= tumor_flag:
+                st.error(f"Flagged: P(tumor) = {p_tumor:.1%} is at or above the threshold ({tumor_flag:.0%}) even though "
+                         "'No tumor' is the top class. Treat this scan as a possible tumor and review it manually.")
             if confidence < 0.6:
-                st.warning("Model confidence is low. Review this result manually; it should not be treated as a conclusion.")
+                st.warning("Model confidence is low. Review this result manually; it should not be treated as a conclusion. "
+                           "The model was trained only on brain MRI, so a non-MRI image can still get a confident-looking prediction.")
             elif pred_class == "notumor":
                 st.info("A 'No tumor' prediction does not guarantee that a patient is tumor-free. Confirm findings with a medical professional.")
 
