@@ -6,8 +6,12 @@ Tidak butuh TensorFlow/GPU, cukup numpy + scikit-learn. Cepat dijalankan di lapt
 Alur:
   1. Rata-rata probabilitas beberapa run (ensemble seed).
   2. Skor tumor = 1 - P(notumor).
-  3. Threshold dipilih di VALIDATION: threshold tertinggi (FP paling sedikit) yang masih
-     memberi tumor recall >= --target-recall di validation.
+  3. Threshold dipilih di VALIDATION (default --rule fp_budget): threshold TERENDAH yang
+     masih menghasilkan false positive di validation <= --fp-budget (default 5% dari
+     kasus notumor di validation). Threshold rendah = lebih banyak scan ditandai tumor =
+     false negative turun. Aturan lama (--rule recall) memilih threshold TERTINGGI yang
+     masih memenuhi --target-recall; itu meminimalkan false positive, bukan false negative,
+     dan di test justru memperburuk hasil (threshold 0,91-0,92 -> FN 54-59 vs 21 pada argmax).
   4. Threshold itu diterapkan ke TEST (test tidak dipakai untuk memilih apa pun).
      Kalau skor tumor >= threshold -> kelas = argmax di antara 3 kelas tumor, selain itu notumor.
 
@@ -15,13 +19,18 @@ Catatan jujur: val diambil dari Training dan dapat berisi near-duplicate dari tr
 jadi val cenderung lebih optimis daripada test. Threshold dari val bisa kurang agresif
 dibanding yang dibutuhkan di test; bandingkan "recall val" dan "recall test" di output.
 
+Threshold terpilih juga ditulis ke report/threshold.json (dibaca app sebagai nilai awal slider).
+Untuk app yang memakai SATU model tanpa TTA, jalankan dengan --runs model itu saja tanpa --tta.
+
 Contoh:
   python src/analyze.py --runs transfer_v2_s42 transfer_v2_s43 transfer_v2_s44 --tta
-  python src/analyze.py --runs transfer_v2_s42 --target-recall 0.995
+  python src/analyze.py --runs transfer_v2_s42 --fp-budget 0.05
+  python src/analyze.py --runs transfer_v2_s42 --rule recall --target-recall 0.99   # aturan lama
 """
 
 import argparse
 import csv
+import json
 import os
 
 import numpy as np
@@ -82,8 +91,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="+", required=True, help="nama run, mis. transfer_v2_s42")
     ap.add_argument("--tta", action="store_true", help="pakai probabilitas TTA (flip)")
+    ap.add_argument("--rule", choices=["fp_budget", "recall"], default="fp_budget",
+                    help="fp_budget: threshold terendah dengan FP validation <= anggaran (default); "
+                         "recall: threshold tertinggi dengan tumor recall validation >= target (aturan lama)")
+    ap.add_argument("--fp-budget", type=float, default=0.05,
+                    help="anggaran false positive di validation, sebagai fraksi dari kasus notumor (default 0.05)")
     ap.add_argument("--target-recall", type=float, default=0.99,
-                    help="tumor recall minimum di validation untuk memilih threshold")
+                    help="hanya untuk --rule recall: tumor recall minimum di validation")
+    ap.add_argument("--threshold-json", default=os.path.join(ROOT, "report", "threshold.json"),
+                    help="file keluaran threshold terpilih (dibaca app); isi 'none' untuk tidak menulis")
     ap.add_argument("--out", default=None, help="CSV sweep (default report/threshold_sweep.csv)")
     ap.add_argument("--runs-dir", default=RUNS)
     ap.add_argument("--manifest", default=MANIFEST)
@@ -97,14 +113,19 @@ def main():
     print(line("VAL  argmax", report(yv, predict(pv))))
     print(line("TEST argmax", report(yt, predict(pt))))
 
-    # Sweep threshold di validation -> pilih yang tertinggi dengan recall >= target.
+    # Sweep threshold; pemilihan HANYA memakai validation.
     grid = np.round(np.arange(0.01, 1.0, 0.01), 2)
+    n_neg_val = int((yv == NT).sum())
+    fp_limit = int(np.floor(a.fp_budget * n_neg_val))
     rows, chosen = [], None
     for t in grid:
         rv, rt = report(yv, predict(pv, t)), report(yt, predict(pt, t))
         rows.append([t, rv["tumor_recall"], rv["FP"], rt["tumor_recall"], rt["FN"], rt["FP"], rt["accuracy"]])
-        if rv["tumor_recall"] >= a.target_recall:
-            chosen = t  # grid naik -> yang terakhir memenuhi = threshold tertinggi
+        if a.rule == "fp_budget":
+            if chosen is None and rv["FP"] <= fp_limit:
+                chosen = t  # grid naik -> yang pertama memenuhi = threshold terendah
+        elif rv["tumor_recall"] >= a.target_recall:
+            chosen = t  # aturan lama: yang terakhir memenuhi = threshold tertinggi
     out = a.out or os.path.join(ROOT, "report", "threshold_sweep.csv")
     with open(out, "w", newline="") as f:
         w = csv.writer(f)
@@ -113,16 +134,29 @@ def main():
 
     print()
     if chosen is None:
-        print(f"Tidak ada threshold yang mencapai tumor recall val >= {a.target_recall}. "
-              f"Turunkan --target-recall. Sweep tersimpan di {out}")
+        print(f"Tidak ada threshold yang memenuhi aturan '{a.rule}' di validation. "
+              f"Longgarkan --fp-budget / --target-recall. Sweep tersimpan di {out}")
         return
-    print(f"Threshold terpilih di VAL (target tumor recall >= {a.target_recall}): P(tumor) >= {chosen}")
+    if a.rule == "fp_budget":
+        print(f"Threshold terpilih di VAL (FP val <= {fp_limit} dari {n_neg_val} notumor, "
+              f"anggaran {a.fp_budget:.0%}): P(tumor) >= {chosen}")
+    else:
+        print(f"Threshold terpilih di VAL (target tumor recall >= {a.target_recall}): P(tumor) >= {chosen}")
     print(line(f"VAL  thr={chosen}", report(yv, predict(pv, chosen))))
     rt = report(yt, predict(pt, chosen))
     print(line(f"TEST thr={chosen}", rt))
     print("\nConfusion matrix TEST (baris=benar, kolom=prediksi; urutan", CLASSES, ")")
     print(rt["cm"])
     print(f"\nSweep lengkap: {out}")
+    if a.threshold_json.lower() != "none":
+        rvc = report(yv, predict(pv, chosen))
+        with open(a.threshold_json, "w") as f:
+            json.dump({"threshold": float(chosen), "rule": a.rule,
+                       "fp_budget": a.fp_budget if a.rule == "fp_budget" else None,
+                       "target_recall": a.target_recall if a.rule == "recall" else None,
+                       "runs": a.runs, "tta": bool(a.tta),
+                       "val_tumor_recall": float(rvc["tumor_recall"]), "val_FP": rvc["FP"]}, f, indent=2)
+        print(f"Threshold ditulis ke {a.threshold_json}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+{
+  "threshold": 0.19,
+  "rule": "fp_budget",
+  "fp_budget": 0.05,
+  "target_recall": null,
+  "runs": [
+    "transfer_v2_s42"
+  ],
+  "tta": false,
+  "val_tumor_recall": 1.0,
+  "val_FP": 9
+}

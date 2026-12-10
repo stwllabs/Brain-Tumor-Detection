@@ -22,6 +22,20 @@ MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "models")
 CLASS_NAMES = ["glioma", "meningioma", "notumor", "pituitary"]  # Order matches preprocess.py.
 DISPLAY_NAMES = {"glioma": "Glioma", "meningioma": "Meningioma", "notumor": "No tumor", "pituitary": "Pituitary"}
 IMG_SIZE = (224, 224)
+REPORT_DIR = os.path.join(os.path.dirname(__file__), "..", "report")
+
+
+def default_flag(fallback=0.50):
+    """Nilai awal slider = threshold yang dipilih di validation oleh src/analyze.py
+    (report/threshold.json). Jika file tidak ada, pakai fallback."""
+    try:
+        with open(os.path.join(REPORT_DIR, "threshold.json"), encoding="utf-8") as f:
+            return min(0.95, max(0.05, round(float(json.load(f)["threshold"]), 2)))
+    except (OSError, ValueError, KeyError):
+        return fallback
+
+
+DEFAULT_FLAG = default_flag()
 
 st.set_page_config(page_title="NeuroScan | MRI Classifier", page_icon="🧠", layout="wide")
 
@@ -130,9 +144,10 @@ def main():
         st.caption("Choose a model for inference.")
         selected_name = st.selectbox("Model", list(model_options.keys()))
         st.divider()
-        tumor_flag = st.slider("Tumor-flag threshold, P(tumor)", 0.05, 0.95, 0.50, 0.05,
+        tumor_flag = st.slider("Tumor-flag threshold, P(tumor)", 0.05, 0.95, DEFAULT_FLAG, 0.01,
                                help="P(tumor) = 1 - P(no tumor). Lowering it flags more scans as possible tumors "
-                                    "(fewer missed tumors, more false alarms). Not calibrated; see report/threshold_sweep.csv.")
+                                    "(fewer missed tumors, more false alarms). Default was chosen on validation data "
+                                    "(report/threshold.json). Not calibrated; see report/threshold_sweep.csv.")
         st.caption("4 classes · input size follows the selected model")
     model_path = model_options[selected_name]
 
