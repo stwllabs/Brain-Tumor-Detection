@@ -79,6 +79,23 @@ def model_rank(name):
     return (2, n)
 
 
+def model_display_name(name):
+    """Nama model yang mudah dipahami tanpa menghilangkan identitas run."""
+    n = name.lower()
+    run_name = os.path.splitext(name)[0]
+    if "transfer_v2" in n:
+        family = "EfficientNetB0 (recommended)"
+    elif "transfer" in n or "efficientnet" in n:
+        family = "EfficientNet"
+    elif "augmented" in n or "augment" in n:
+        family = "CNN + augmentation"
+    elif "baseline" in n or "cnn" in n:
+        family = "CNN"
+    else:
+        return name
+    return f"{family} · {run_name}"
+
+
 def main():
     st.markdown(
         """
@@ -138,10 +155,14 @@ def main():
         st.error("No models were found in the `models/` folder. Train a model first, for example with `python src/train_baseline.py`.")
         return
 
-    model_options = {os.path.basename(f): f for f in sorted(model_files, key=lambda f: model_rank(os.path.basename(f)))}
+    sorted_models = sorted(model_files, key=lambda f: model_rank(os.path.basename(f)))
+    model_options = {
+        model_display_name(os.path.basename(path)): path
+        for path in sorted_models
+    }
     with st.sidebar:
         st.markdown("## Settings")
-        st.caption("Choose a model for inference.")
+        st.caption("EfficientNetB0 is recommended; compare it with the CNN models.")
         selected_name = st.selectbox("Model", list(model_options.keys()))
         st.divider()
         tumor_flag = st.slider("Tumor-flag threshold, P(tumor)", 0.05, 0.95, DEFAULT_FLAG, 0.01,
