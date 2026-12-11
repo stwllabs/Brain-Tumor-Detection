@@ -1,4 +1,9 @@
-tensorflow>=2.15.0
+# Model disimpan dalam format Keras 3 (models/transfer_v2_s42.keras/metadata.json: keras 3.16.0) dan
+# tidak bisa dimuat oleh Keras 2 (TensorFlow < 2.16). Kombinasi di bawah diverifikasi: memuat model
+# yang di-commit dan menjalankan inference. Cek versi di mesin training dengan:
+#   pip freeze | grep -iE "^(tensorflow|keras)"      (Windows: pip freeze | findstr /i "tensorflow keras")
+tensorflow==2.22.0
+keras==3.16.0
 kagglehub>=0.2.0
 numpy
 pandas

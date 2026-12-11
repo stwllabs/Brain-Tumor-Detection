@@ -27,6 +27,9 @@ Ablasi (ubah SATU hal per run supaya efeknya bisa dipisahkan):
   --no-augment         matikan augmentation
   --label-smoothing 0  matikan label smoothing
   --head-epochs 0      lewati tahap head (langsung fine-tune penuh)
+  --unfreeze-fraction 0.3   fine-tune hanya 30% layer teratas (seperti resep lama)
+  --ft-lr 1e-5         LR fine-tune lama
+  (beri --tag berbeda per ablasi, mis. --tag v2_noaug, supaya aggregate_runs.py memisahkannya)
 
 Output per run (nama = <tag>_s<seed>, default tag = transfer_v2):
   models/runs/<nama>.keras
@@ -196,6 +199,36 @@ def latency_ms(model, ds, n=30):
     return statistics.median(times)
 
 
+def latency_ms_compiled(model, ds, n=30):
+    """Latensi 1 gambar lewat tf.function (graph, bukan eager). Ini yang mewakili inference
+    sebenarnya; angka eager (latency_ms) jauh lebih lambat dan tidak sebanding antar model."""
+    x = next(iter(ds))[0][:n]
+    fn = tf.function(lambda t: model(t, training=False))
+    fn(x[:1])
+    fn(x[:1])
+    times = []
+    for i in range(x.shape[0]):
+        t0 = time.perf_counter()
+        fn(x[i:i + 1]).numpy()
+        times.append((time.perf_counter() - t0) * 1000)
+    return statistics.median(times)
+
+
+def environment_info():
+    """Dicatat di JSON supaya waktu training/latensi bisa ditafsirkan (hardware ikut menentukan)."""
+    import platform
+    import sys
+    gpus = []
+    for g in tf.config.list_physical_devices("GPU"):
+        try:
+            gpus.append(tf.config.experimental.get_device_details(g).get("device_name", "GPU"))
+        except Exception:
+            gpus.append("GPU")
+    return {"python": sys.version.split()[0], "platform": platform.platform(),
+            "tensorflow": tf.__version__, "keras": tf.keras.__version__, "gpus": gpus,
+            "cpu_count": os.cpu_count(), "dtype_policy": tf.keras.mixed_precision.global_policy().name}
+
+
 # ----------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
@@ -212,6 +245,9 @@ def main():
     ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--label-smoothing", type=float, default=0.1)
     ap.add_argument("--dropout", type=float, default=0.3)
+    ap.add_argument("--unfreeze-fraction", type=float, default=1.0,
+                    help="fraksi layer backbone paling atas yang ikut di-fine-tune (1.0 = semua; "
+                         "0.3 = seperti resep `transfer` lama); untuk ablasi satu-faktor")
     ap.add_argument("--no-augment", action="store_true")
     ap.add_argument("--no-tta", action="store_true", help="matikan TTA flip (otomatis mati jika --no-augment)")
     ap.add_argument("--restore-best", action="store_true",
@@ -263,6 +299,9 @@ def main():
         hists.append(model.fit(train_ds, validation_data=val_ds, epochs=a.head_epochs))
     # Tahap 2: fine-tune SELURUH backbone, kecuali BatchNorm (tetap beku, stabil di batch kecil).
     base.trainable = True
+    n_frozen = int(len(base.layers) * (1.0 - a.unfreeze_fraction))
+    for layer in base.layers[:n_frozen]:
+        layer.trainable = False
     for layer in base.layers:
         if isinstance(layer, tf.keras.layers.BatchNormalization):
             layer.trainable = False
@@ -318,7 +357,9 @@ def main():
         "final_train_accuracy": float(history["accuracy"][last]),
         "val_accuracy_probs": val_metrics["test_accuracy"],   # val, dari probs yang disimpan
         "train_time_sec": round(train_time, 1),
-        "latency_ms_per_image": round(latency_ms(model, test_ds), 1),
+        "latency_ms_per_image": round(latency_ms(model, test_ds), 1),       # eager, 1 gambar
+        "latency_ms_compiled": round(latency_ms_compiled(model, test_ds), 1),  # graph, 1 gambar
+        "environment": environment_info(),
         **metrics,
     }
     if not a.no_tta:

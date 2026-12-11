@@ -1,0 +1,55 @@
+{
+  "run": "augmented_s44",
+  "model": "augmented",
+  "seed": 44,
+  "smoke": false,
+  "n_params": 110276,
+  "model_size_mb": 1.37,
+  "epochs_trained": 45,
+  "finetune_start_epoch": null,
+  "best_epoch_by_val_loss": 35,
+  "best_val_loss": 0.5022066235542297,
+  "val_accuracy_at_best": 0.812039315700531,
+  "final_train_accuracy": 0.8567714095115662,
+  "train_time_sec": 169.5,
+  "latency_ms_per_image": 3.7,
+  "test_accuracy": 0.7228535353535354,
+  "macro_f1": 0.6998165590713191,
+  "tumor_recall": 0.8243243243243243,
+  "tumor_precision": 0.9949031600407747,
+  "specificity": 0.9875,
+  "false_negatives": 208,
+  "false_positives": 5,
+  "per_class_recall": {
+    "glioma": 0.5621761658031088,
+    "meningioma": 0.3844221105527638,
+    "notumor": 0.9875,
+    "pituitary": 0.95
+  },
+  "confusion_matrix": [
+    [
+      217,
+      61,
+      66,
+      42
+    ],
+    [
+      28,
+      153,
+      129,
+      88
+    ],
+    [
+      1,
+      4,
+      395,
+      0
+    ],
+    [
+      5,
+      2,
+      13,
+      380
+    ]
+  ]
+}
